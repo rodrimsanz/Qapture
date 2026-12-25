@@ -21,7 +21,7 @@ The number of qubits is not the obstacle.
 Each qubit is a rubidium atom in its ground state or in a Rydberg state. A laser drives the atoms, and the atoms in the Rydberg state repel each other:
 
 ```math
-H=\sum_i\left[\frac{\Omega}{2}\left(\cos\phi\,X_i-\sin\phi\,Y_i\right)-\delta_i n_i\right]+\sum_{i<j}\frac{C_6}{r_{ij}^6}\,n_i n_j
+H=\sum_i\left[\frac{\Omega}{2}\left(\cos\phi\,X_i-\sin\phi\,Y_i\right)-\delta_i n_i\right]+\sum_{i\lt j}\frac{C_6}{r_{ij}^6}\,n_i n_j
 ```
 
 There are no gates. A sequence of pulses $(t,\Omega,\phi,\delta)$ prepares a state, the energy of the molecule is evaluated on it, and an optimiser changes the pulses. This is the variational quantum eigensolver in its analog version, and it follows the work of Michel et al. [1], as the proposal does. Limits of the simulation: $\Omega/2\pi\le 2$ MHz, $|\delta|/2\pi\le 10$ MHz and 4 µs in total. The machine Aquila allows this range [6].

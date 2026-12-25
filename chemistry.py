@@ -15,7 +15,8 @@ HARTREE = 2625.4996  # kJ/mol
 CHEMICAL_ACCURACY = 1.6e-3  # Hartree, 1 kcal/mol
 MOLECULES = json.loads((Path(__file__).parent / "data" / "molecules.json").read_text())
 
-PAULI = {"I": np.eye(2), "X": np.array([[0, 1], [1, 0]]), "Y": np.array([[0, -1j], [1j, 0]]), "Z": np.diag([1, -1])}
+PAULI = {"I": np.eye(2), "X": np.array([[0, 1], [1, 0]]), "Y": np.array([[0, -1j], [1j, 0]]),
+         "Z": np.diag([1, -1])}
 
 # amine: (protonated amine, carbamate)
 AMINES = {"NH3": ("NH4+", "NH2COO-"), "CH3NH2": ("CH3NH3+", "CH3NHCOO-"), "MEA": ("MEAH+", "MEACOO-")}
@@ -74,7 +75,10 @@ class Fragment:
 
 
 def fragment(molecule, orbitals, electrons, optimise_orbitals=True):
-    """Active space of a PySCF molecule on 2 * orbitals - 2 qubits."""
+    """Active space of a PySCF molecule on 2 * orbitals - 2 qubits.
+
+    The parities of the electrons with spin up and spin down are known, which saves two qubits.
+    """
     from openfermion import (InteractionOperator, get_fermion_operator, get_sparse_operator,
                              symmetry_conserving_bravyi_kitaev)
     from openfermion.chem.molecular_data import spinorb_from_spatial
@@ -131,5 +135,9 @@ def resources(name_or_molecule, basis="sto-3g"):
 
 
 def runs_needed(norm, error=CHEMICAL_ACCURACY):
-    """Measurements for a given statistical error, sharing them in the best way among terms."""
+    """Upper bound of the measurements for a given standard error.
+
+    Every Pauli term is measured on its own and has the largest possible variance, and the runs
+    are shared in the best way among the terms: Huggins et al., npj Quantum Inf. 7, 23 (2021).
+    """
     return (norm / error) ** 2

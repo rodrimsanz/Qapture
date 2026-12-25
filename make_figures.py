@@ -36,8 +36,9 @@ def draw_molecule(ax, name, x0, y0=0.0, scale=1.0):
             limit = 1.25 if "H" in (m["symbols"][i], m["symbols"][j]) else 1.75
             if np.linalg.norm(xyz[i] - xyz[j]) < limit:
                 z = min(depth[i], depth[j]) - 0.01
-                ax.plot(x[[i, j]], y[[i, j]], color=INK, lw=7 * scale, solid_capstyle="round", zorder=5 + z)
-                ax.plot(x[[i, j]], y[[i, j]], color="#d9d5cc", lw=4.2 * scale, solid_capstyle="round", zorder=5 + z)
+                for color, width in ((INK, 7), ("#d9d5cc", 4.2)):
+                    ax.plot(x[[i, j]], y[[i, j]], color=color, lw=width * scale, solid_capstyle="round",
+                            zorder=5 + z)
     for i, symbol in enumerate(m["symbols"]):
         color, radius = ATOM[symbol]
         ax.add_patch(plt.Circle((x[i], y[i]), radius * scale, fc=color, ec=INK, lw=1.3, zorder=5 + depth[i]))
@@ -59,7 +60,7 @@ def reaction():
     names = ["ammonia", "methylamine", "MEA"]
     axes[1].barh(names, values, color=[SKY, MINT, CORAL], edgecolor=INK, height=0.6)
     for i, v in enumerate(values):
-        axes[1].text(v - 1.5, i, f"{v:.0f}", ha="right", va="center")
+        axes[1].text(v - 1.5, i, f"−{abs(v):.0f}", ha="right", va="center")
     axes[1].axvline(0, color=INK, lw=1.2)
     axes[1].invert_yaxis()
     axes[1].spines["left"].set_visible(False)
@@ -72,6 +73,7 @@ def pulses(name="NH3"):
     """Atoms and laser pulses that prepare the ground state of a fragment."""
     result = RESULTS["fragments"][name]
     sequence = np.array(result["pulses"])
+    sequence = sequence[sequence[:, 0] > 1e-3]  # the search can shrink a pulse to zero
     edges = np.concatenate([[0], np.cumsum(sequence[:, 0])])
     atoms = sequence.shape[1] - 3
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.7), width_ratios=(0.8, 1.2, 1.2))
@@ -90,7 +92,8 @@ def pulses(name="NH3"):
     axes[0].axis("off")
     axes[1].stairs(sequence[:, 1] / (2 * np.pi), edges, fill=True, color=ROSE)
     axes[1].stairs(sequence[:, 1] / (2 * np.pi), edges, color=INK, lw=1.5)
-    axes[1].set(title="Laser drive (Rabi frequency)", xlabel="time (µs)", ylabel=r"$\Omega/2\pi$ (MHz)", ylim=(0, 2.15))
+    axes[1].set(title="Laser drive (Rabi frequency)", xlabel="time (µs)", ylabel=r"$\Omega/2\pi$ (MHz)",
+                ylim=(0, 2.15))
     for i, color in enumerate(colors):
         axes[2].stairs(sequence[:, 3 + i] / (2 * np.pi), edges, color=color, lw=2)
     axes[2].axhline(0, color=INK, lw=0.7)
@@ -102,7 +105,8 @@ def curves():
     """Energy against bond length for the two test molecules."""
     results = RESULTS
     fig, axes = plt.subplots(1, 3, figsize=(13.5, 3.8))
-    for ax, name, title in ((axes[0], "H2", r"H$_2$, 2 atoms"), (axes[1], "LiH", "LiH, 2 electrons in 3 orbitals, 4 atoms")):
+    for ax, name, title in ((axes[0], "H2", r"H$_2$, 2 atoms"),
+                            (axes[1], "LiH", "LiH, 2 electrons in 3 orbitals, 4 atoms")):
         rows = results[name]
         r = np.array([row["distance"] for row in rows])
         ax.plot(r, [row["hartree_fock"] for row in rows], color=GREY, ls="--", label="Hartree-Fock")
@@ -112,45 +116,50 @@ def curves():
         ax.legend(fontsize=9.5)
     rows = results["LiH"]
     r = [row["distance"] for row in rows]
-    for key, color, label in (("hartree_fock", GREY, "Hartree-Fock"), ("global", SLATE, "only global pulses"),
-                              ("local", CORAL, "one detuning per atom")):
-        axes[2].semilogy(r, [max((row[key] - row["exact"]) * 1e3, 1e-4) for row in rows], label=label, **dots(color, ms=6))
+    for key, color, label in (("hartree_fock", GREY, "Hartree-Fock"),
+                              ("global", SLATE, "global pulses, ring"),
+                              ("moved", MUSTARD, "global pulses, atoms moved"),
+                              ("local", CORAL, "one detuning per atom, ring")):
+        error = [(row[key] - row["exact"]) * 1e3 for row in rows]
+        axes[2].semilogy(r, error, label=label, **dots(color, ms=6))
     accuracy_line(axes[2])
-    axes[2].set(title="LiH, error", xlabel="bond length (Å)", ylabel="error (mHartree)")
+    axes[2].set(title="LiH, error", xlabel="bond length (Å)", ylabel="error (mHartree)", ylim=(None, 3e3))
     axes[2].legend(fontsize=9.5, loc="upper left")
     return fig
 
 
 def accuracy_line(ax, x=0.98, side="right"):
     ax.axhline(CHEMICAL_ACCURACY * 1e3, color=INK, ls=":", lw=1.3)
-    ax.text(x, CHEMICAL_ACCURACY * 1e3, "chemical accuracy", fontsize=9, transform=ax.get_yaxis_transform(), ha=side,
-            va="center", zorder=6, bbox=dict(fc="white", ec="none", pad=1.5))
+    ax.text(x, CHEMICAL_ACCURACY * 1e3, "chemical accuracy", fontsize=9, transform=ax.get_yaxis_transform(),
+            ha=side, va="center", zorder=6, bbox=dict(fc="white", ec="none", pad=1.5))
 
 
 def fragments():
     """Fragments of the capture molecules, and why the distance between atoms matters."""
-    results = RESULTS
-    names = list(results["fragments"])
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.9))
-    before = [(results["fragments"][n]["matrix"][0][0] - results["fragments"][n]["exact"]) * 1e3 for n in names]
-    after = [(results["fragments"][n]["vqe"] - results["fragments"][n]["exact"]) * 1e3 for n in names]
-    six = results["six_atoms"]
-    x = np.arange(len(names) + 1)
-    before.append(six["start_error"] * 1e3)
-    after.append(six["errors"][0] * 1e3)
-    axes[0].bar(x - 0.19, before, 0.36, color=SKY, edgecolor=INK, label="atoms in g (start)")
-    axes[0].bar(x + 0.19, after, 0.36, color=CORAL, edgecolor=INK, label="best pulses")
+    names = list(RESULTS["fragments"])
+    stored = [*RESULTS["fragments"].values(), RESULTS["six_atoms"]]
+    x = np.arange(len(stored))
+    start = [s["matrix"][0][0] - s["exact"] for s in stored]
+    only_global = [min(RESULTS["global_pulses"][n].values()) for n in names]
+    best = [s["vqe"] - s["exact"] for s in stored]
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 3.9), width_ratios=(1.15, 1))
+    for shift, errors, color, label in ((-0.27, start, SKY, "atoms in g (start)"),
+                                        (0, only_global, MUSTARD, "global pulses"),
+                                        (0.27, best, CORAL, "one detuning per atom")):
+        axes[0].bar(x[:len(errors)] + shift, np.array(errors) * 1e3, 0.27, color=color, edgecolor=INK,
+                    label=label)
     axes[0].set_yscale("log")
     axes[0].set_xticks(x, [*(f"{LABEL[n]}\n4 atoms" for n in names), LABEL["CO2"] + "\n6 atoms"])
     axes[0].axhline(CHEMICAL_ACCURACY * 1e3, color=INK, ls=":", lw=1.3, label="chemical accuracy", zorder=0)
     axes[0].set(title="Error in the energy of the fragment", ylabel="error (mHartree)", ylim=(1e-2, 1500))
     axes[0].legend(fontsize=9.5, loc="upper left", ncols=2)
     for n, color in zip(names, (CORAL, TEAL, SLATE)):
-        rows = results["spacing"][n]
-        axes[1].semilogy([row["spacing"] for row in rows], [row["errors"][0] * 1e3 for row in rows], label=LABEL[n],
-                         **dots(color))
+        rows = RESULTS["spacing"][n]
+        axes[1].semilogy([row["spacing"] for row in rows], [row["errors"][0] * 1e3 for row in rows],
+                         label=LABEL[n], **dots(color))
     accuracy_line(axes[1], 0.62, "center")
-    axes[1].set(title="Best of 12 searches, 10 pulses", xlabel="distance between atoms (µm)", ylabel="error (mHartree)")
+    axes[1].set(title="Four atoms, best of 12 searches", xlabel="distance between atoms (µm)",
+                ylabel="error (mHartree)")
     axes[1].legend(fontsize=9.5)
     return fig
 
@@ -159,25 +168,29 @@ def noise():
     """Energy error when the laser and the atoms change a little from run to run."""
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.8), sharey=True)
     register = register_for(4)
-    omega, position = np.array([0, 0.2, 0.5, 1, 2, 3, 5]), np.array([0, 3, 7, 10, 20, 30, 50, 100])
+    omega, position = np.array([0, 0.2, 0.5, 1, 2, 3, 5]), np.array([0, 3, 7, 10, 20, 30, 50, 100, 150, 200])
+    axes[0].axvspan(0.8, 2, color=MINT, label="machines today")  # arXiv:2306.11727 and arXiv:2601.03461
+    axes[1].axvspan(180, 200, color=MINT)
     for (name, stored), color in zip(RESULTS["fragments"].items(), (CORAL, TEAL, SLATE)):
         f = Fragment(np.array(stored["matrix"]), stored["hartree_fock"])
 
         def error(**kwargs):
-            return (miscalibrated_energy(f, register.positions, stored["pulses"], samples=200, **kwargs) - f.exact) * 1e3
+            found = miscalibrated_energy(f, register.positions, stored["pulses"], samples=200, **kwargs)
+            return (found - f.exact) * 1e3
 
-        axes[0].semilogy(omega, [error(omega_error=x / 100) for x in omega], label=LABEL[name], **dots(color, ms=6))
+        axes[0].semilogy(omega, [error(omega_error=x / 100) for x in omega], label=LABEL[name],
+                         **dots(color, ms=6))
         axes[1].semilogy(position, [error(position_error=x / 1000) for x in position], **dots(color, ms=6))
     for ax in axes:
         accuracy_line(ax)
     axes[0].set(title="Laser drive", xlabel="random error of Ω (%)", ylabel="error (mHartree)")
-    axes[0].legend(fontsize=9.5)
+    axes[0].legend(fontsize=9.5, loc="upper right")
     axes[1].set(title="Position of the atoms", xlabel="random displacement (nm)")
     return fig
 
 
 def resources(rate=10.0):
-    """Size of the full problem and time to measure one energy at `rate` runs per second."""
+    """Size of the full problem, and upper bound of the time for one energy at `rate` runs per second."""
     table = RESULTS["resources"]
     names = sorted(table, key=lambda n: table[n]["qubits"])
     qubits = np.array([table[n]["qubits"] for n in names])
@@ -198,8 +211,8 @@ def resources(rate=10.0):
     axes[1].barh([LABEL[n] for n in names], years, color=SKY, edgecolor=INK, height=0.65)
     for i, y in enumerate(years):
         axes[1].text(y * 1.2, i, f"{float(f'{y:.2g}'):,.0f}", va="center", fontsize=9.5)
-    axes[1].set(xscale="log", title=f"Years to measure one energy ({rate:.0f} runs/s)", xlabel="years",
-                xlim=(1, years.max() * 8))
+    axes[1].set(xscale="log", title="Time to measure one energy, upper bound",
+                xlabel=f"years, at {rate:.0f} runs per second", xlim=(1, years.max() * 8))
     axes[1].invert_yaxis()
     return fig
 

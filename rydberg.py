@@ -14,10 +14,10 @@ from dataclasses import dataclass
 import numpy as np
 
 C6 = 5_420_158.5  # rad/us um^6, rubidium, Rydberg level 70S
+# limits of a pulse sequence, inside those of the machine Aquila (arXiv:2306.11727)
 MAX_OMEGA = 2 * np.pi * 2.0  # rad/us
-MAX_DETUNING = 2 * np.pi * 10.0
-MIN_DISTANCE = 5.0  # um
-MAX_TIME = 4.0  # us, total length of a sequence
+MAX_DETUNING = 2 * np.pi * 10.0  # rad/us
+MAX_TIME = 4.0  # us, total length
 
 
 def chain(atoms, distance):
@@ -89,12 +89,16 @@ class Register:
             gap = energy[:, None] - energy
             close = np.abs(gap) < 1e-9
             # derivative of exp(-iHt) in the eigenbasis (Daleckii-Krein)
-            kernel = np.where(close, -1j * t * phase[:, None], (phase[:, None] - phase) / np.where(close, 1, gap))
+            kernel = np.where(close, -1j * t * phase[:, None],
+                              (phase[:, None] - phase) / np.where(close, 1, gap))
             left, right = v.conj().T @ bra, v.conj().T @ states[k]
-            weight = v.conj() @ (kernel * np.outer(left.conj(), right)) @ v.T  # d value = 2 Re sum(weight * dH)
+            # d value = 2 Re sum(weight * dH)
+            weight = v.conj() @ (kernel * np.outer(left.conj(), right)) @ v.T
             gradient[k, 0] = 2 * np.real(np.sum(left.conj() * -1j * energy * phase * right))
-            gradient[k, 1] = np.real(np.sum(weight * (np.cos(phi) * self.sum_x - np.sin(phi) * self.sum_y)))
-            gradient[k, 2] = -omega * np.real(np.sum(weight * (np.sin(phi) * self.sum_x + np.cos(phi) * self.sum_y)))
+            along = np.cos(phi) * self.sum_x - np.sin(phi) * self.sum_y
+            across = np.sin(phi) * self.sum_x + np.cos(phi) * self.sum_y
+            gradient[k, 1] = np.real(np.sum(weight * along))
+            gradient[k, 2] = -omega * np.real(np.sum(weight * across))
             gradient[k, 3:] = -2 * np.real(np.diag(weight)) @ self.n
             bra = v @ (phase.conj() * left)
         return value, gradient

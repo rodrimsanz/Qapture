@@ -46,6 +46,7 @@ def test_gradient():
 
 def test_slow_sweeps_follow_the_ground_state():
     register = Register(chain(5, 6.5))
-    success = [abs(adiabatic_sweep(register, t, 2 * np.pi, -16, 16, 150)[0b10101]) ** 2 for t in (0.2, 2.0, 8.0)]
+    success = [abs(adiabatic_sweep(register, t, 2 * np.pi, -16, 16, 150)[0b10101]) ** 2
+               for t in (0.2, 2.0, 8.0)]
     assert success[0] < 0.05 < success[1] < success[2]
     assert success[2] > 0.95

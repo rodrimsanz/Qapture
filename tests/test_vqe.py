@@ -103,7 +103,8 @@ def test_stored_pulses_give_the_stored_energy(name):
 
 
 def test_ammonia_fragment_can_be_recalculated():
-    assert fragment(build("NH3", "6-31g*"), 3, 4).exact == pytest.approx(STORED["fragments"]["NH3"]["exact"], abs=1e-5)
+    stored = STORED["fragments"]["NH3"]["exact"]
+    assert fragment(build("NH3", "6-31g*"), 3, 4).exact == pytest.approx(stored, abs=1e-5)
 
 
 def test_energies_are_above_the_exact_ones():

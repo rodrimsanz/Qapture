@@ -11,12 +11,14 @@ from chemistry import CHEMICAL_ACCURACY
 from rydberg import MAX_DETUNING, MAX_OMEGA, MAX_TIME, Register, ring
 
 
-def optimise(fragment, register, pulses, starts=8, local=True, seed=0, iterations=1000):
+def optimise(fragment, register, pulses, starts=8, local=True, seed=0, iterations=1000,
+             tolerance=2.220446049250313e-9):
     """Best pulse sequence found from several random starts.
 
     local=True lets the laser shift each atom by a different amount. local=False uses only
-    global pulses (Omega, phi, delta, t), as in the original proposal. Returns the sequence
-    and the energies reached by all the starts.
+    global pulses, with the same (t, Omega, phi, delta) for all the atoms. Each search ends after
+    `iterations` steps, or when a step improves the energy by a fraction less than `tolerance`.
+    Returns the sequence and the energies reached by all the starts.
     """
     atoms = register.atoms
     shifts = atoms if local else 1
@@ -39,7 +41,7 @@ def optimise(fragment, register, pulses, starts=8, local=True, seed=0, iteration
         x = np.hstack([rng.uniform(0.05, 0.25, (pulses, 1)), rng.uniform(1, 8, (pulses, 1)),
                        rng.uniform(-1, 1, (pulses, 1)), rng.uniform(-10, 10, (pulses, shifts))])
         result = minimize(cost, x.ravel(), jac=True, method="L-BFGS-B", bounds=bounds,
-                          options={"maxiter": iterations, "maxfun": 2 * iterations})
+                          options={"maxiter": iterations, "maxfun": 2 * iterations, "ftol": tolerance})
         energies.append(result.fun)
         if best is None or result.fun < best.fun:
             best = result
@@ -51,7 +53,8 @@ def energy(fragment, register, pulses):
     return float(np.real(np.vdot(psi, fragment.matrix @ psi)))
 
 
-def miscalibrated_energy(fragment, positions, pulses, omega_error=0.0, position_error=0.0, seed=0, samples=50):
+def miscalibrated_energy(fragment, positions, pulses, omega_error=0.0, position_error=0.0, seed=0,
+                         samples=50):
     """Mean energy when Omega has a relative random error and the atoms are misplaced (um)."""
     rng = np.random.default_rng(seed)
     values = []
@@ -94,3 +97,26 @@ def expectation(string, psi):
 def register_for(qubits, distance=9.0):
     """Atoms on a ring. 9 um keeps the interaction comparable to the laser."""
     return Register(ring(qubits, distance))
+
+
+def irregular_register(qubits, seed, distance=9.0, shift=2.0):
+    """Ring whose atoms are moved at random by up to `shift` um along x and along y."""
+    moves = np.random.default_rng(seed).uniform(-shift, shift, (qubits, 2))
+    return Register(ring(qubits, distance) + moves)
+
+
+def lowest_on_ring(fragment):
+    """Lowest energy that global pulses can reach when the atoms form a ring.
+
+    All the atoms start in g and see the same laser, so states of the ring that are equal after a
+    rotation or a reflection keep the same amplitude. This is the exact minimum with that condition.
+    """
+    n = fragment.qubits
+    labels = []
+    for state in range(2**n):
+        bits = format(state, f"0{n}b")
+        turns = [bits[k:] + bits[:k] for k in range(n)]
+        labels.append(min(turns + [t[::-1] for t in turns]))
+    basis = np.array([[a == b for b in sorted(set(labels))] for a in labels], dtype=float)
+    basis /= np.linalg.norm(basis, axis=0)
+    return float(np.linalg.eigvalsh(basis.T @ fragment.matrix @ basis)[0])
